@@ -21,21 +21,19 @@
   *{box-sizing:border-box;}
   html,body{
     margin:0;
-    min-height:100vh;
+    height:100%;
+    overflow:hidden;
     background:radial-gradient(ellipse at center, #1b120a 0%, #0c0805 100%);
     font-family:Georgia, 'Times New Roman', serif;
   }
   body{
-    padding:24px;
-    display:flex;
-    align-items:center;
-    justify-content:center;
+    padding:clamp(6px, 1.2vmin, 16px);
   }
   .frame{
     position:relative;
     width:100%;
-    max-width:1440px;
-    padding:22px;
+    height:100%;
+    padding:clamp(10px, 2vmin, 26px);
     border-radius:14px;
     background:
       linear-gradient(155deg, var(--wood-light), var(--wood-mid) 45%, var(--wood-dark) 100%);
@@ -56,13 +54,15 @@
   }
   .panel{
     position:relative;
+    width:100%;
+    height:100%;
     border-radius:6px;
     overflow:hidden;
     box-shadow:inset 0 0 60px rgba(0,0,0,.55);
   }
   #leafletMap{
     width:100%;
-    aspect-ratio:900/480;
+    height:100%;
     background:#a8d0e6;
     cursor:default;
   }
@@ -81,6 +81,7 @@
     padding:6px 12px;
     box-shadow:0 2px 6px rgba(0,0,0,.5), inset 0 0 4px rgba(255,255,255,.4);
     z-index:1000;
+    font-size:clamp(11px, 1.4vmin, 18px);
   }
   .lamp{
     width:9px; height:9px; border-radius:50%;
@@ -91,7 +92,7 @@
   .lamp.off{ background:var(--red); box-shadow:0 0 6px var(--red), inset 0 0 2px rgba(255,255,255,.6); animation:none; }
   @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.4;} }
   .plate span{
-    font-size:.72rem;
+    font-size:1em;
     letter-spacing:1px;
     color:var(--ink);
     font-family:'Courier New', monospace;
@@ -140,24 +141,33 @@
   const MMSI = 230184000;
   const API_URL = 'https://meri.digitraffic.fi/api/ais/v1/locations?mmsi=' + MMSI;
 
-  // Helsinki -> Maarianhamina -> Tukholma, [lon, lat]
+  // Helsinki -> Ahvenanmaa -> Tukholma, [lon, lat].
+  // Pisteet on poimittu OpenStreetMapin Silja Line -reittirelaatiosta
+  // (Helsinki => Mariehamn => Stockholm), eli ne seuraavat oikeaa laivaväylää
+  // eivätkä leikkaa saaria tai mannerta. Maarianhamina on reitin sivupiste,
+  // joten se on jätetty pois, jotta valojuova kulkee yhtenä jatkuvana linjana.
   const ROUTE_LONLAT = [
-    [24.9530, 60.1553], // Helsinki
-    [24.1000, 59.8450], // Porkkala
-    [22.9500, 59.7500], // avomeri
-    [20.9000, 59.8500], // Ahvenanmaan lähestyminen
-    [20.3000, 60.0200], // Föglön salmi
-    [19.9350, 60.0971], // Maarianhamina
-    [19.4500, 59.6500], // Lågskär
-    [18.9000, 59.3000], // Tukholman saariston lähestyminen
-    [18.3500, 59.3800], // sisäsaaristo
-    [18.1090, 59.3554]  // Tukholma
+    [24.9575,60.1626],[24.9580,60.1623],[24.9657,60.1624],[24.9691,60.1614],[24.9807,60.1575],
+    [24.9996,60.1538],[24.9996,60.1495],[24.9963,60.1432],[24.9928,60.1400],[24.9805,60.1185],
+    [24.9814,60.1034],[24.8975,59.9894],[24.6960,59.9087],[22.8471,59.6409],[22.0087,59.5244],
+    [20.5994,59.6532],[20.5432,59.6912],[20.4770,59.7248],[20.3812,59.7538],[20.0059,59.8492],
+    [19.9374,59.9407],[19.9053,59.9845],[19.8892,60.0055],[19.8076,60.0032],[19.4410,59.7830],
+    [19.3193,59.7612],[19.2867,59.7553],[19.2478,59.7407],[19.1192,59.7229],[18.9713,59.6805],
+    [18.8237,59.6175],[18.7641,59.5981],[18.7393,59.5846],[18.6835,59.5768],[18.6066,59.5551],
+    [18.5716,59.5393],[18.5463,59.5329],[18.5337,59.5254],[18.4834,59.5071],[18.4371,59.4772],
+    [18.4346,59.4584],[18.4239,59.4489],[18.3963,59.4415],[18.3911,59.4307],[18.4455,59.3945],
+    [18.4475,59.3634],[18.4329,59.3586],[18.3745,59.3638],[18.3537,59.3660],[18.3106,59.3696],
+    [18.2647,59.3616],[18.2373,59.3503],[18.2069,59.3379],[18.1929,59.3350],[18.1687,59.3354],
+    [18.1524,59.3402],[18.1296,59.3486],[18.1276,59.3494],[18.1262,59.3497],[18.1244,59.3499],
+    [18.1227,59.3500],[18.1217,59.3502],[18.1212,59.3504],[18.1151,59.3506]
   ];
 
+  // zoomSnap 0 => kartta sovitetaan täsmälleen ikkunan kokoon (ei kokonaislukuzoomia)
   const map = L.map('leafletMap', {
     zoomControl:false, dragging:false, scrollWheelZoom:false,
     doubleClickZoom:false, touchZoom:false, boxZoom:false,
-    keyboard:false, tap:false, attributionControl:true
+    keyboard:false, tap:false, attributionControl:true,
+    zoomSnap:0, zoomDelta:0.25
   });
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -166,28 +176,20 @@
   }).addTo(map);
 
   const bounds = L.latLngBounds(ROUTE_LONLAT.map(([lon,lat]) => [lat,lon]));
-  map.fitBounds(bounds, { padding:[26,26] });
-
-  // pehmennetty reitti catmull-rom -splinillä (lon/lat-tasossa)
-  function catmullRomPoint(p0,p1,p2,p3,t){
-    const c1x = p1[0] + (p2[0]-p0[0])/6, c1y = p1[1] + (p2[1]-p0[1])/6;
-    const c2x = p2[0] - (p3[0]-p1[0])/6, c2y = p2[1] - (p3[1]-p1[1])/6;
-    const mt = 1-t;
-    const x = mt*mt*mt*p1[0] + 3*mt*mt*t*c1x + 3*mt*t*t*c2x + t*t*t*p2[0];
-    const y = mt*mt*mt*p1[1] + 3*mt*mt*t*c1y + 3*mt*t*t*c2y + t*t*t*p2[1];
-    return [x,y];
-  }
-  function buildDense(points, samplesPerSeg){
-    const dense = [];
-    for (let i=0;i<points.length-1;i++){
-      const p0 = points[i===0?i:i-1], p1=points[i], p2=points[i+1], p3=points[i+2<points.length?i+2:i+1];
-      for (let s=0;s<samplesPerSeg;s++) dense.push(catmullRomPoint(p0,p1,p2,p3,s/samplesPerSeg));
-    }
-    dense.push(points[points.length-1]);
-    return dense;
+  const bulbs = [];
+  function fitToScreen(){
+    map.invalidateSize();
+    const el = map.getSize();
+    const pad = Math.round(Math.min(el.x, el.y) * 0.05);
+    map.fitBounds(bounds, { padding:[pad,pad], animate:false });
+    // lamppujen koko skaalautuu ikkunan mukana
+    const r = Math.max(3.2, Math.min(9, el.x / 230));
+    bulbs.forEach(m => m.setRadius(r));
   }
 
-  const DENSE = buildDense(ROUTE_LONLAT, 16); // [lon,lat]
+  // Reitti käytetään sellaisenaan (ei pehmennystä), jotta se pysyy vedessä.
+  const DENSE = ROUTE_LONLAT; // [lon,lat]
+  fitToScreen(); // kartalle näkymä ennen kuin tasoja lisätään
   const latRef = 59.8 * Math.PI/180;
   function localDist(a, b){
     const dx = (b[0]-a[0]) * 111320 * Math.cos(latRef);
@@ -202,7 +204,6 @@
   L.polyline(DENSE.map(([lon,lat])=>[lat,lon]), { color:'#1a120a', weight:1.5, opacity:.5 }).addTo(map);
 
   const BULB_COUNT = 46;
-  const bulbs = [];
   for (let i=0;i<BULB_COUNT;i++){
     const targetDist = (i/(BULB_COUNT-1)) * totalLen;
     let acc = 0, idx = 0;
@@ -239,12 +240,18 @@
     const dy = (b[1]-a[1]);
     return (Math.atan2(dx, dy) * 180/Math.PI + 360) % 360;
   }
-  function routeTangentBearing(progress){
-    const targetDist = progress * totalLen;
+  function pointAtDist(d){
+    d = Math.max(0, Math.min(totalLen, d));
     let acc = 0, idx = 0;
-    while (idx < segLens.length && acc + segLens[idx] < targetDist){ acc += segLens[idx]; idx++; }
-    const a = DENSE[idx], b = DENSE[Math.min(idx+1, DENSE.length-1)];
-    return bearingDeg(a, b);
+    while (idx < segLens.length - 1 && acc + segLens[idx] < d){ acc += segLens[idx]; idx++; }
+    const a = DENSE[idx], b = DENSE[idx+1];
+    const f = segLens[idx] ? Math.max(0, Math.min(1, (d - acc) / segLens[idx])) : 0;
+    return [a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f];
+  }
+  // suunta lasketaan +-12 km ikkunalla, koska reitti mutkittelee saaristossa
+  function routeTangentBearing(progress){
+    const d = progress * totalLen;
+    return bearingDeg(pointAtDist(d - 12000), pointAtDist(d + 12000));
   }
 
   // reversed=true kun laiva kulkee Tukholmasta Helsinkiin: tallennettu
@@ -294,7 +301,17 @@
     }
   }
 
-  setTimeout(() => { map.invalidateSize(); }, 50);
+  fitToScreen();
+  setTimeout(fitToScreen, 50);
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(fitToScreen, 80);
+  });
+  if (window.ResizeObserver){
+    new ResizeObserver(() => { clearTimeout(resizeTimer); resizeTimer = setTimeout(fitToScreen, 80); })
+      .observe(document.getElementById('leafletMap'));
+  }
   setInterval(fetchLive, 60000);
   fetchLive();
 })();
