@@ -99,6 +99,35 @@
     font-weight:bold;
   }
 
+  .stop-wrap{ background:none; border:none; }
+  .stop-badge{
+    position:absolute; left:0; top:0;
+    transform:translate(-50%,-50%);
+    width:clamp(20px, 2.6vmin, 32px); height:clamp(20px, 2.6vmin, 32px);
+    border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #f3e3b0, #c9a862 60%, #8a7143);
+    border:2px solid var(--wood-dark);
+    box-shadow:0 2px 6px rgba(0,0,0,.6);
+    display:flex; align-items:center; justify-content:center;
+    color:var(--wood-dark);
+    font-size:clamp(12px, 1.7vmin, 20px);
+    line-height:1;
+  }
+  .stop-badge.lit{ box-shadow:0 0 10px 3px rgba(255,90,60,.85), 0 2px 6px rgba(0,0,0,.6); border-color:#7a0e08; }
+  .stop-badge.here{ animation:blinkBadge 1s steps(1,end) infinite; }
+  @keyframes blinkBadge{ 0%,49%{ opacity:1; } 50%,100%{ opacity:.35; } }
+  .stop-name{
+    position:absolute; left:calc(100% + 6px); top:50%; transform:translateY(-50%);
+    white-space:nowrap;
+    font-family:'Courier New', monospace; font-weight:bold; letter-spacing:1px;
+    font-size:clamp(9px, 1.15vmin, 14px);
+    color:var(--ink);
+    background:linear-gradient(160deg, #e9dcb8, #d3c298);
+    border:1px solid var(--brass-dim); border-radius:3px;
+    padding:1px 6px;
+    box-shadow:0 1px 4px rgba(0,0,0,.45);
+  }
+
   .bulb-off{ fill:var(--bulb-off) !important; stroke:var(--bulb-rim) !important; stroke-width:1 !important; }
   .bulb-lit{ fill:url(#bulbGrad) !important; stroke:none !important; filter:url(#bulbGlow); }
   .bulb-current{ fill:url(#bulbGrad) !important; stroke:none !important; filter:url(#bulbGlow); animation:blinkBulb 1s steps(1,end) infinite; }
@@ -177,6 +206,7 @@
 
   const bounds = L.latLngBounds(ROUTE_LONLAT.map(([lon,lat]) => [lat,lon]));
   const bulbs = [];
+  const spurBulbs = [];
   function fitToScreen(){
     map.invalidateSize();
     const el = map.getSize();
@@ -185,6 +215,7 @@
     // lamppujen koko skaalautuu ikkunan mukana
     const r = Math.max(3.2, Math.min(9, el.x / 230));
     bulbs.forEach(m => m.setRadius(r));
+    spurBulbs.forEach(m => m.setRadius(r));
   }
 
   // Reitti käytetään sellaisenaan (ei pehmennystä), jotta se pysyy vedessä.
@@ -233,6 +264,55 @@
     return Math.max(0, Math.min(1, bestFrac));
   }
 
+  // ---- Maarianhamina: pysähdys reitin sivuhaarassa ----
+  // Haara lähtee pääreitiltä pisteestä JUNCTION ja päättyy Maarianhaminan
+  // satamaan (pisteet OSM:n Silja Line -reitiltä).
+  const JUNCTION = [19.8892, 60.0055];
+  const SPUR = [
+    JUNCTION, [19.8942,60.0289],[19.8900,60.0340],[19.8891,60.0370],[19.8907,60.0410],
+    [19.8953,60.0470],[19.9106,60.0624],[19.9171,60.0656],[19.9216,60.0688],[19.9290,60.0823],
+    [19.9282,60.0856],[19.9268,60.0898],[19.9280,60.0922]
+  ];
+  const HARBOR = SPUR[SPUR.length-1];
+  const progJ = progressFromLonLat(JUNCTION[0], JUNCTION[1]);
+  const spurSegLens = [];
+  let spurLen = 0;
+  for (let i=0;i<SPUR.length-1;i++){ const d = localDist(SPUR[i],SPUR[i+1]); spurSegLens.push(d); spurLen += d; }
+
+  L.polyline(SPUR.map(([lon,lat])=>[lat,lon]), { color:'#1a120a', weight:1.5, opacity:.5 }).addTo(map);
+
+  const SPUR_BULBS = 4; // lamppua haaralle, satama on oma merkkinsä
+  for (let i=1;i<=SPUR_BULBS;i++){
+    const target = (i/(SPUR_BULBS+1)) * spurLen;
+    let acc = 0, idx = 0;
+    while (idx < spurSegLens.length - 1 && acc + spurSegLens[idx] < target){ acc += spurSegLens[idx]; idx++; }
+    const f = spurSegLens[idx] ? (target - acc) / spurSegLens[idx] : 0;
+    const a = SPUR[idx], b = SPUR[idx+1];
+    spurBulbs.push(L.circleMarker([a[1] + (b[1]-a[1])*f, a[0] + (b[0]-a[0])*f],
+      { radius:4.2, className:'bulb-off', weight:1, fillOpacity:1 }).addTo(map));
+  }
+
+  const stopIcon = L.divIcon({
+    className:'stop-wrap',
+    html:'<div class="stop-badge" id="stopBadge"><span class="stop-anchor">&#9875;</span><span class="stop-name">MAARIANHAMINA</span></div>',
+    iconSize:[0,0]
+  });
+  L.marker([HARBOR[1], HARBOR[0]], { icon:stopIcon, interactive:false, keyboard:false }).addTo(map);
+
+  function distToPolyline(lon, lat, poly){
+    let best = Infinity;
+    for (let i=0;i<poly.length-1;i++){
+      const a = poly[i], b = poly[i+1];
+      const abx = (b[0]-a[0]) * 111320 * Math.cos(latRef), aby = (b[1]-a[1]) * 111320;
+      const pxx = (lon-a[0]) * 111320 * Math.cos(latRef), pyy = (lat-a[1]) * 111320;
+      const len2 = abx*abx + aby*aby;
+      let t = len2 === 0 ? 0 : (pxx*abx + pyy*aby) / len2;
+      t = Math.max(0, Math.min(1, t));
+      best = Math.min(best, Math.hypot(pxx-abx*t, pyy-aby*t));
+    }
+    return best;
+  }
+
   // reitin suunta (Helsinki->Tukholma) kohdassa "progress", jotta nahdaan
   // kumpaan suuntaan laiva todellisuudessa kulkee verrattuna AIS-kurssiin
   function bearingDeg(a, b){
@@ -268,6 +348,20 @@
     });
   }
 
+  // haaran lamput ja satamamerkki: palavat kun laiva on ohittanut haaran
+  // risteyksen (tai on haarassa), satama vilkkuu kun laiva on satamassa
+  function lightSpur(progress, reversed, inSpur, atHarbor){
+    const passed = inSpur || (reversed ? progJ > progress : progJ < progress);
+    spurBulbs.forEach(m => {
+      if (m._path) m._path.setAttribute('class', 'leaflet-interactive ' + (passed ? 'bulb-lit' : 'bulb-off'));
+    });
+    const badge = document.getElementById('stopBadge');
+    if (badge){
+      badge.classList.toggle('lit', passed);
+      badge.classList.toggle('here', atHarbor);
+    }
+  }
+
   const statusLamp = document.getElementById('statusLamp');
   const statusText = document.getElementById('statusText');
 
@@ -286,13 +380,28 @@
         return;
       }
       const [lon, lat] = f.geometry.coordinates;
-      const progress = progressFromLonLat(lon, lat);
-      const headingRaw = f.properties.heading;
-      const shipHeading = (headingRaw === 511 || headingRaw === undefined) ? f.properties.cog : headingRaw;
-      const tangent = routeTangentBearing(progress);
-      const diff = ((shipHeading - tangent + 540) % 360) - 180;
-      const reversed = Math.abs(diff) > 90;
+      // onko laiva Maarianhaminan haarassa (lähempänä haaraa kuin pääreittiä)?
+      const dSpur = distToPolyline(lon, lat, SPUR);
+      const dMain = distToPolyline(lon, lat, ROUTE_LONLAT);
+      const inSpur = dSpur < dMain && dSpur < 3000 && localDist([lon,lat], JUNCTION) > 1500;
+      const atHarbor = inSpur && localDist([lon,lat], HARBOR) < 2500;
+      const progress = inSpur ? progJ : progressFromLonLat(lon, lat);
+
+      let reversed;
+      const sog = f.properties.sog;
+      if (inSpur || (typeof sog === 'number' && sog < 1)){
+        // paikallaan tai haarassa kulkusuunta ei selviä kurssista: käytetään viimeksi tunnettua
+        try { reversed = localStorage.getItem('serenadeReversed') === '1'; } catch(e){ reversed = false; }
+      } else {
+        const headingRaw = f.properties.heading;
+        const shipHeading = (headingRaw === 511 || headingRaw === undefined) ? f.properties.cog : headingRaw;
+        const tangent = routeTangentBearing(progress);
+        const diff = ((shipHeading - tangent + 540) % 360) - 180;
+        reversed = Math.abs(diff) > 90;
+        try { localStorage.setItem('serenadeReversed', reversed ? '1' : '0'); } catch(e){}
+      }
       lightBulbs(progress, reversed);
+      lightSpur(progress, reversed, inSpur, atHarbor);
       statusLamp.classList.remove('off');
       statusText.textContent = 'AIS-YHTEYS AKTIIVINEN';
     } catch (err){
